@@ -16,11 +16,10 @@ sequenceDiagram
     participant E as JdbcEventStore
     participant P as Postgres (events)
 
-    rect rgb(235, 235, 235)
-        note over M,W: planned, item 20
-        M->>W: POST alert webhook
-        W->>S: start(TurnStarted)
-    end
+    M->>W: POST /webhooks/alertmanager (v4) or /webhooks/grafana (v1)
+    W->>W: check every alert first: any invalid one is 400 and starts nothing
+    loop each alert with status firing (resolved: no-op with a log)
+        W->>S: start(TurnStarted), tenant from the tenant label or the default
     S->>S: TurnId.forAlert(tenant, fingerprint, startsAt)
     S->>E: append(turnId, tenant, expected version 0, [TurnStarted])
     E->>P: in one transaction: current version of the stream
@@ -33,10 +32,14 @@ sequenceDiagram
         E-->>S: ConcurrencyConflictException
         S-->>W: Result(turnId, created = false), same turn
     end
+    end
+    W-->>M: 202 with the turn ids, or 503 when the store fails
 ```
 
 The turn id is derived from the alert, so a redelivered alert finds its stream taken and returns the same
-turn: idempotent without a table of its own.
+turn: idempotent without a table of its own. A redelivery answers 2xx, never 409, or the sender would retry
+a delivery that already worked; a store failure answers 503, because sending the group again is safe.
+`GET /turns/{id}/events` reads the stream back (404 when it is empty).
 
 ## Advancing a turn
 

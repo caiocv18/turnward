@@ -17,7 +17,8 @@ flowchart TB
     anthropic[Anthropic Messages API<br/>produção]
     vortexmcp[Vortex<br/>servidor MCP]
 
-    monitoring -.->|POST no webhook<br/>item 20| api
+    monitoring -->|POST /webhooks/alertmanager<br/>ou /webhooks/grafana| api
+    operator -->|GET /turns/id/events| api
     vortexalerts -.->|alertas<br/>itens 21 e 27| api
     operator -.->|aprova ou nega uma tool<br/>item 37| api
     api -->|StartTurn: append de TurnStarted,<br/>versão esperada 0| events
@@ -49,14 +50,15 @@ flowchart TB
 | Cilindro | Banco de dados |
 
 Os dois papéis são uma aplicação Spring Boot só, `turnward-app`, iniciada com o perfil `api` ou `worker`.
-Nenhum bean liga os casos de uso ainda: as setas contínuas são `StartTurn`, `AdvanceTurn` e
-`JdbcEventStore`, testados contra Postgres no Testcontainers e contra fakes em memória de `LlmPort` e
-`ToolPort`. O poller do worker que roda o `AdvanceTurn` chega com o item 32, o servidor web do papel `api`
-com o item 20. A pilha inteira vai para a instância da demo do Vortex na AWS com o item 45.
+O papel `api` serve o webhook de alerta e lê um turno de volta: um alerta disparado vira `StartTurn` sobre
+o `JdbcEventStore`, e um reenvio responde 2xx com o mesmo id de turno, sem gravar nada. O `AdvanceTurn` tem
+teste contra Postgres no Testcontainers e contra fakes em memória de `LlmPort` e `ToolPort`, mas nenhum
+bean o roda ainda: o poller do worker chega com o item 32. A pilha inteira vai para a instância da demo do
+Vortex na AWS com o item 45.
 
 | Container | Caminho | Notas |
 |---|---|---|
-| papel api | `turnward-app` (`application-api.yml`) | Endpoints de webhook, aprovação e consulta chegam com o `turnward-adapter-web` |
+| papel api | `turnward-app` (`application-api.yml`) | Webhook de alerta (Alertmanager v4, contact point do Grafana v1) e `GET /turns/{id}/events`, do `turnward-adapter-web`; tenant pelo label `tenant`, com padrão em `turnward.webhook.default-tenant`. A API de aprovação chega com o item 37 |
 | papel worker | `turnward-app` (`application-worker.yml`) | Nunca serve HTTP (`web-application-type: none`) |
 | Event store | `turnward-adapter-persistence` | Um stream por turno; `UNIQUE(stream_id, version)` decide entre escritores concorrentes ([ADR-0002](../adr/0002-event-sourcing-in-postgres.md)) |
 | Trechos de runbook | `turnward-adapter-persistence` | Planejado, item 33: os runbooks do Vortex com embedding no pgvector |
@@ -72,8 +74,8 @@ mesmos, ou quando um adapter depende de outro.
 | `turnward-domain` | Construído | `Turn` (fold estrito), `TurnEvent`, `TurnDecider` (puro, no máximo 8 chamadas ao modelo), `ToolPolicy` (`DANGEROUS` exige aprovação, só `READ_ONLY` é repetida depois de um crash) |
 | `turnward-application` | Construído | `StartTurn`, `AdvanceTurn`, `ToolCatalog`; portas `EventStore`, `LlmPort`, `ToolPort` |
 | `turnward-adapter-persistence` | Construído | `JdbcEventStore`, `TurnEventSerializer`, `UuidV7`, Flyway `V1__create_events.sql` |
-| `turnward-app` | Construído, sem ligação | Bootstrap com os perfis `api` e `worker`; `ArchitectureTest` |
-| `turnward-adapter-web` | Planejado, itens 20 e 37 | Webhook de alerta, API de aprovação |
+| `turnward-app` | Construído | Bootstrap com os perfis `api` e `worker`; liga o `StartTurn` (`TurnUseCaseConfiguration`); `ArchitectureTest` |
+| `turnward-adapter-web` | Construído (item 20); API de aprovação planejada, item 37 | `AlertWebhookController`, `TurnEventsController`, `AlertLabelReader`; só numa aplicação web, então o worker não expõe nada |
 | `turnward-adapter-llm` | Planejado, itens 32 e 42 | Spring AI: Ollama, depois a API da Anthropic com Resilience4j |
 | `turnward-adapter-mcp-client` | Planejado, item 34 | `ToolPort` sobre as tools MCP do Vortex, catálogo fail-closed |
 | `turnward-adapter-kafka`, `-redis`, `-mcp-server` | Cascas, sem item datado | Só um `package-info`; fora dos diagramas até um item trazê-los |

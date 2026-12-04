@@ -19,5 +19,17 @@
             <groupId>io.github.caiocv18</groupId>
             <artifactId>turnward-application</artifactId>
         </dependency>
+
+        <!-- spring-boot-starter-web is deprecated in Boot 4.1: the servlet stack has its own starter. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc-test</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>

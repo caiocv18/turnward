@@ -1,3 +1,6 @@
-# api role: webhook, approval and query endpoints. The web server arrives with turnward-adapter-web.
+# api role: alert webhook and query endpoints, served by turnward-adapter-web.
 turnward:
   role: api
+  webhook:
+    # Tenant of an alert without a tenant label. Not a security boundary until the webhook takes a token (S3).
+    default-tenant: vortex
