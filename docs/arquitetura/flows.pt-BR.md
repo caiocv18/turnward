@@ -16,11 +16,10 @@ sequenceDiagram
     participant E as JdbcEventStore
     participant P as Postgres (events)
 
-    rect rgb(235, 235, 235)
-        note over M,W: planejado, item 20
-        M->>W: POST no webhook de alerta
-        W->>S: start(TurnStarted)
-    end
+    M->>W: POST /webhooks/alertmanager (v4) ou /webhooks/grafana (v1)
+    W->>W: confere todos os alertas antes: um inválido é 400 e nada começa
+    loop cada alerta com status firing (resolved: no-op com log)
+        W->>S: start(TurnStarted), tenant pelo label tenant ou o padrão
     S->>S: TurnId.forAlert(tenant, fingerprint, startsAt)
     S->>E: append(turnId, tenant, versão esperada 0, [TurnStarted])
     E->>P: numa transação: versão atual do stream
@@ -33,10 +32,14 @@ sequenceDiagram
         E-->>S: ConcurrencyConflictException
         S-->>W: Result(turnId, created = false), mesmo turno
     end
+    end
+    W-->>M: 202 com os ids dos turnos, ou 503 quando o store falha
 ```
 
 O id do turno vem do alerta, então um alerta reentregue encontra o stream ocupado e devolve o mesmo turno:
-idempotente sem tabela própria.
+idempotente sem tabela própria. A reentrega responde 2xx, nunca 409, senão o remetente repetiria uma
+entrega que já deu certo; falha do store responde 503, porque reenviar o grupo é seguro.
+O `GET /turns/{id}/events` lê o stream de volta (404 quando está vazio).
 
 ## Avanço de um turno
 
