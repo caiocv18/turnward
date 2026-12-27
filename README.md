@@ -9,7 +9,7 @@
 ![coverage](https://img.shields.io/badge/coverage-pending-lightgrey)
 ![license](https://img.shields.io/badge/license-Apache--2.0-blue)
 
-> **Status:** design phase. The code does not exist yet; this README describes what is being built and tracks progress in the roadmap below.
+> **Status:** the durable core is being built. A firing alert from Alertmanager or Grafana already starts a turn, the turn is stored as events in Postgres, and a redelivered alert lands on the same turn. The model, the tools, the approval, the budgets, Kafka and MCP are still planned; the roadmap below tracks them. There is no authentication yet, so keep it off the internet.
 
 ## The problem
 
@@ -55,7 +55,7 @@ Java 25 (Temurin) · Spring Boot 4.1 · Spring AI (Ollama, Claude API) · Postgr
 
 ## Roadmap
 
-- [ ] **S0 Preparation:** versions confirmed, public repo with branch protection and signed commits, this README and ADR-0001.
+- [x] **S0 Preparation:** versions confirmed, public repo with branch protection and signed commits, this README and ADR-0001.
 - [ ] **S1 Durable core:** `mvn verify` green with ArchUnit; a webhook starts a turn that queries runbooks in pgvector, calls Ollama with fake tools and ends in `TurnCompleted`; CI with Testcontainers, a JaCoCo gate and a coverage badge.
 - [ ] **S2 Kafka and resilience:** outbox publishes to Kafka without duplicates; token ledger per tenant; budget overflow returns 429; Resilience4j operator order tested; worker crash test passes.
 - [ ] **S3 Security and MCP:** Keycloak with two tenants; cross-tenant approval is rejected with 403; MCP server validated with a real client; Python log-analyst as a remote MCP server; Pact contract between Java and Python in CI.

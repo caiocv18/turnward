@@ -9,7 +9,7 @@
 ![coverage](https://img.shields.io/badge/coverage-pending-lightgrey)
 ![license](https://img.shields.io/badge/license-Apache--2.0-blue)
 
-> **Status:** fase de desenho. O código ainda não existe; este README descreve o que está sendo construído e acompanha o andamento no roadmap abaixo.
+> **Status:** o núcleo durável está em construção. Um alerta disparado pelo Alertmanager ou pelo Grafana já inicia um turno, o turno fica gravado como eventos no Postgres, e o mesmo alerta reenviado cai no mesmo turno. O modelo, as tools, a aprovação, os orçamentos, o Kafka e o MCP ainda são plano; o roadmap abaixo acompanha cada um. Ainda não há autenticação, então não exponha na internet.
 
 ## O problema
 
@@ -55,7 +55,7 @@ Java 25 (Temurin) · Spring Boot 4.1 · Spring AI (Ollama, Claude API) · Postgr
 
 ## Roadmap
 
-- [ ] **S0 Preparação:** versões confirmadas, repo público com branch protection e commits assinados, este README e o ADR-0001.
+- [x] **S0 Preparação:** versões confirmadas, repo público com branch protection e commits assinados, este README e o ADR-0001.
 - [ ] **S1 Núcleo durável:** `mvn verify` verde com ArchUnit; um webhook inicia um turno que consulta runbooks no pgvector, chama o Ollama com tools fake e termina em `TurnCompleted`; CI com Testcontainers, gate do JaCoCo e badge de cobertura.
 - [ ] **S2 Kafka e resiliência:** o outbox publica no Kafka sem duplicar; ledger de tokens por tenant; orçamento estourado devolve 429; ordem dos operadores do Resilience4j testada; o teste de crash do worker passa.
 - [ ] **S3 Segurança e MCP:** Keycloak com dois tenants; aprovação entre tenants recusada com 403; servidor MCP validado num cliente real; log-analyst em Python como servidor MCP remoto; contrato Pact entre Java e Python no CI.
