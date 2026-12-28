@@ -8,8 +8,8 @@
 FROM --platform=$BUILDPLATFORM eclipse-temurin:25.0.5.1_2-jdk-alpine-3.24@sha256:22edbb1021420ae6e248519d1af07577742314d67d4c60fcbb2e285b7e47fa78 AS build
 WORKDIR /build
 COPY . .
-# The first loop only downloads Maven: Maven Central answers 429 now and then, and the wrapper gives up on the first
-# error. Maven itself tries again. The tests run in ci.yml
+# Maven and every dependency come from the mirror named in .mvn/. The first loop only downloads Maven: the wrapper gives
+# up on the first error, and Maven itself tries again. The tests run in ci.yml
 RUN --mount=type=cache,target=/root/.m2 \
     for wait in 5 10 20 30 0; do ./mvnw --version && break; sleep "$wait"; done; \
     ./mvnw -B -ntp -Dmaven.test.skip=true package
