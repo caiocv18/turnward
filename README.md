@@ -55,7 +55,7 @@ Java 25 (Temurin) · Spring Boot 4.1 · Spring AI (Ollama, Claude API) · Postgr
 ## Roadmap
 
 - [x] **S0 Preparation:** versions confirmed, public repo with branch protection and signed commits, this README and ADR-0001.
-- [ ] **S1 Durable core:** `mvn verify` green with ArchUnit; a webhook starts a turn that queries runbooks in pgvector, calls Ollama with fake tools and ends in `TurnCompleted`; CI with Testcontainers, a JaCoCo gate and a coverage badge. Done: the webhook, the worker and Ollama up to `TurnCompleted`, with the fake tools in the tests only. Left: the runbooks, CI and the badge.
+- [ ] **S1 Durable core:** `mvn verify` green with ArchUnit; a webhook starts a turn that queries runbooks in pgvector, calls Ollama with fake tools and ends in `TurnCompleted`; CI with Testcontainers, a JaCoCo gate and a coverage badge. Done: the webhook, the worker and Ollama up to `TurnCompleted`, with the fake tools in the tests only, and CI with the gate and the badge. Left: the runbooks.
 - [ ] **S2 Kafka and resilience:** outbox publishes to Kafka without duplicates; token ledger per tenant; budget overflow returns 429; Resilience4j operator order tested; worker crash test passes.
 - [ ] **S3 Security and MCP:** Keycloak with two tenants; cross-tenant approval is rejected with 403; MCP server validated with a real client; Python log-analyst as a remote MCP server; Pact contract between Java and Python in CI.
 - [ ] **S4 Observability and AWS:** one trace from webhook to LLM to MCP to Python in Tempo; Grafana dashboard; Terraform up and down by workflow with OIDC; recorded demo.
