@@ -9,11 +9,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.github.caiocv18.turnward.application.port.EventStore;
+import io.github.caiocv18.turnward.application.port.LlmPort;
+import io.github.caiocv18.turnward.application.turn.AdvanceTurn;
 import io.github.caiocv18.turnward.domain.TurnId;
 import org.junit.jupiter.api.Test;
+import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
 import org.springframework.http.MediaType;
@@ -43,10 +47,22 @@ class ApiProfileTest {
     @Autowired
     private EventStore eventStore;
 
+    @Autowired
+    private ApplicationContext context;
+
     @Test
     void startsWithTheApiRole() {
         assertThat(environment.getProperty("turnward.role")).isEqualTo("api");
         assertThat(environment.getProperty("turnward.webhook.default-tenant")).isEqualTo("vortex");
+    }
+
+    /** The model starter is on the classpath of both roles; only the worker may call a model or move a turn. */
+    @Test
+    void hasNoModelAndMovesNoTurn() {
+        assertThat(context.getBeanNamesForType(ChatModel.class)).isEmpty();
+        assertThat(context.getBeanNamesForType(LlmPort.class)).isEmpty();
+        assertThat(context.getBeanNamesForType(AdvanceTurn.class)).isEmpty();
+        assertThat(context.containsBean("turnPoller")).isFalse();
     }
 
     @Test

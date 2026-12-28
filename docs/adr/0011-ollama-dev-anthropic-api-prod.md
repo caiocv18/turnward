@@ -59,6 +59,22 @@ The first real call was made on 2026-11-12 by `scripts/smoke-anthropic-api.sh`: 
 
 Sampling parameters need no action: Haiku 5.5 and Sonnet 5.5 reject non-default values of `temperature`, `top_p` and `top_k`, and Spring AI sends none of them unless configured.
 
+## Amendment of 2026-12-28: the Ollama half is built
+
+`SpringAiLlm` in `turnward-adapter-llm` is the adapter, on `ChatModel` and with the options rules above. What building it settled:
+
+- **Convergence measured for Ollama.** `dependencyConvergence` passes in the parent and the ten modules with `spring-ai-starter-model-ollama` 2.0.1 on Spring Boot 4.1.1, with nothing pinned. The three divergences predicted for the Anthropic starter are still a prediction.
+- **One attempt per call, and the poller waits.** `spring.ai.retry.max-attempts` is handed to `RetryPolicy.maxRetries`, so it counts the calls after the first: `0` is one attempt, and `1` was seen sending two requests. The default of 10 waits 2, 10 and 50 seconds and then 3 minutes each time, about 22 minutes on the worker's only thread for a single `LlmCallStarted`. It is set to `0`. `TurnPoller` retries a turn after 10 seconds, doubling with each failure in a row up to 5 minutes, because every failed call is one of the 8 a turn has: the turn outlives an outage of about 15 minutes instead of a few seconds.
+- **The model is always named.** Without `spring.ai.ollama.chat.model`, Spring AI 2.0.1 does not fail: it asks for `mistral`. The default here is `qwen3:1.7b`, and only the worker turns a model on; `application.yml` sets `spring.ai.model.chat` and `spring.ai.model.embedding` to `none` for every other start.
+- **`num_ctx` is fixed at 8192.** Ollama picks 4096 on a machine with less than 24 GB of GPU memory and cuts a longer prompt without an error, and a prompt with a runbook in it is expected near 3,500 tokens before the answer.
+- **Thinking is off.** `qwen3` thinks unless the request says `"think": false`. Off also keeps what the stream replays equal to what the model said, since the stream keeps only text and tool calls.
+- **Read timeout of 5 minutes** for the whole answer, which is not streamed. Reaching it is a failed call like any other.
+- **`ChatClient` is off** (`spring.ai.chat.client.enabled: false`), so no code can have one injected by mistake.
+
+Outside the tests the catalog is empty and the `ToolPort` fails every call: a turn against a real model shows `TurnStarted`, `LlmCallStarted`, `LlmCallCompleted` and `TurnCompleted`. How well a small model calls tools is still unproven, and is measured when the MCP tools arrive.
+
+`SpringAiLlmOllamaTest` and `OllamaSettingsTest` read the request from the socket: tools, `num_ctx`, `think`, the model name, and one request per failed call. `AlertToCompletionTest` runs the whole path, from the webhook to `TurnCompleted`, on Postgres with a fake model.
+
 ## Pros and cons of the options
 
 ### Option 2: Claude Platform on AWS
