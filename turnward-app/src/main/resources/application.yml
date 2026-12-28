@@ -1,3 +1,18 @@
 spring:
   application:
     name: turnward
+  datasource:
+    # The Postgres of deploy/compose. Spring Boot reads SPRING_DATASOURCE_URL and SPRING_DATASOURCE_USERNAME over
+    # these. The password has no value here: it comes only from SPRING_DATASOURCE_PASSWORD.
+    url: jdbc:postgresql://127.0.0.1:5433/turnward
+    username: turnward
+  ai:
+    model:
+      # No model unless the role asks for one. Left out, both would be Ollama, and without a model name Spring AI
+      # falls back to "mistral" in silence.
+      chat: none
+      embedding: none
+    chat:
+      client:
+        # A ChatClient runs tools by itself, past the decider (ADR-0011).
+        enabled: false

@@ -12,12 +12,23 @@
 
     <artifactId>turnward-adapter-llm</artifactId>
     <name>turnward-adapter-llm</name>
-    <description>Spring AI chat models (Ollama, Anthropic API) behind Resilience4j.</description>
+    <description>LlmPort on a Spring AI chat model: Ollama. The Anthropic API behind Resilience4j is planned.</description>
 
     <dependencies>
         <dependency>
             <groupId>io.github.caiocv18</groupId>
             <artifactId>turnward-application</artifactId>
+        </dependency>
+
+        <!-- The auto-configuration of OllamaChatModel; the adapter uses it as a ChatModel, never as a ChatClient. -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-model-ollama</artifactId>
+        </dependency>
+        <!-- Tool schemas and arguments are JSON in Spring AI and plain strings in the domain. -->
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
         </dependency>
 
         <!-- Compiled against Boot 4.0.0; CircuitBreakerSmokeTest proves it on the Boot 4.1 line. -->
