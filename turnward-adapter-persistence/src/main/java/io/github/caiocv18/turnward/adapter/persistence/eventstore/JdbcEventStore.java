@@ -95,6 +95,21 @@ public final class JdbcEventStore implements EventStore {
                 .list();
     }
 
+    @Override
+    public List<TurnId> openTurns() {
+        return jdbc.sql("""
+                        select started.stream_id
+                        from events started
+                        where started.version = 1
+                          and not exists (
+                              select 1 from events ended
+                              where ended.stream_id = started.stream_id and ended.type in (:terminal))
+                        order by started.occurred_at, started.event_id""")
+                .param("terminal", EventTypeRegistry.TERMINAL)
+                .query((rows, n) -> new TurnId(rows.getObject("stream_id", UUID.class)))
+                .list();
+    }
+
     private long currentVersion(TurnId streamId) {
         return jdbc.sql("select coalesce(max(version), 0) from events where stream_id = ?")
                 .param(streamId.value())

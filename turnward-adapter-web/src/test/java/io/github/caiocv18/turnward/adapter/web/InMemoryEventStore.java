@@ -4,10 +4,11 @@ import io.github.caiocv18.turnward.application.eventstore.ConcurrencyConflictExc
 import io.github.caiocv18.turnward.application.eventstore.RecordedEvent;
 import io.github.caiocv18.turnward.application.port.EventStore;
 import io.github.caiocv18.turnward.domain.TurnId;
+import io.github.caiocv18.turnward.domain.turn.Turn;
 import io.github.caiocv18.turnward.domain.turn.TurnEvent;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -20,7 +21,8 @@ public final class InMemoryEventStore implements EventStore {
 
     public static final Instant NOW = Instant.parse("2026-12-04T12:00:00Z");
 
-    private final Map<TurnId, List<RecordedEvent>> streams = new HashMap<>();
+    // Linked, because openTurns answers in the order the turns started.
+    private final Map<TurnId, List<RecordedEvent>> streams = new LinkedHashMap<>();
     private boolean down;
     private boolean unreadable;
 
@@ -60,6 +62,16 @@ public final class InMemoryEventStore implements EventStore {
             throw new IllegalArgumentException("unknown event type TurnFromTheFuture");
         }
         return List.copyOf(streams.getOrDefault(streamId, List.of()));
+    }
+
+    @Override
+    public synchronized List<TurnId> openTurns() {
+        failIfDown();
+        return streams.entrySet().stream()
+                .filter(stream -> !Turn.fold(stream.getValue().stream().map(RecordedEvent::event).toList())
+                        .status().isTerminal())
+                .map(Map.Entry::getKey)
+                .toList();
     }
 
     private void failIfDown() {

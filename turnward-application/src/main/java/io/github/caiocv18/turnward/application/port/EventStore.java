@@ -30,4 +30,11 @@ public interface EventStore {
 
     /** Every event of the stream in version order; empty when the stream does not exist. */
     List<RecordedEvent> load(TurnId streamId);
+
+    /**
+     * Every turn whose stream has no event that ends it, the one that started first at the head. A turn that waits
+     * for a human or is suspended is open too: only its fold tells whether there is work, and running it again when
+     * there is none leaves it where it is.
+     */
+    List<TurnId> openTurns();
 }

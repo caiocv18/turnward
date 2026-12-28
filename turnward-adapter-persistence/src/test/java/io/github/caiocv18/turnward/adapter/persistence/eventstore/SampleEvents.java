@@ -55,4 +55,16 @@ final class SampleEvents {
                 new TurnEvent.LlmCallCompleted("llm-1", 3_000, 500, List.of(), "the answer"),
                 new TurnEvent.TurnCompleted("the answer", "resolved"));
     }
+
+    /** A legal turn that asked for a dangerous tool and waits for a human. */
+    static List<TurnEvent> parkedOnAnApproval() {
+        Map<String, String> args = Map.of("service", "checkout-demo");
+        return List.of(
+                shortTurn().getFirst(),
+                new TurnEvent.LlmCallStarted("llm-2", "llama3.2"),
+                new TurnEvent.LlmCallCompleted("llm-2", 3_000, 500,
+                        List.of(new LlmToolCall("llm-2_0", "rollback_deployment", args)), ""),
+                new TurnEvent.ToolCallProposed("llm-2_0", "rollback_deployment", args, RiskLevel.DANGEROUS),
+                new TurnEvent.ApprovalRequested("llm-2_0"));
+    }
 }

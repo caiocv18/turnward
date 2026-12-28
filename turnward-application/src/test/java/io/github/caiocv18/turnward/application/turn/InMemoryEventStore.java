@@ -4,10 +4,12 @@ import io.github.caiocv18.turnward.application.eventstore.ConcurrencyConflictExc
 import io.github.caiocv18.turnward.application.eventstore.RecordedEvent;
 import io.github.caiocv18.turnward.application.port.EventStore;
 import io.github.caiocv18.turnward.domain.TurnId;
+import io.github.caiocv18.turnward.domain.turn.Turn;
 import io.github.caiocv18.turnward.domain.turn.TurnEvent;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -21,7 +23,8 @@ final class InMemoryEventStore implements EventStore {
 
     private static final Instant NOW = Instant.parse("2026-11-02T12:00:00Z");
 
-    private final Map<TurnId, List<RecordedEvent>> streams = new HashMap<>();
+    // Linked, because openTurns answers in the order the turns started.
+    private final Map<TurnId, List<RecordedEvent>> streams = new LinkedHashMap<>();
     private final Map<TurnId, String> owners = new HashMap<>();
     private Predicate<TurnEvent> raceOn = event -> false;
     private TurnEvent otherWriter;
@@ -51,6 +54,15 @@ final class InMemoryEventStore implements EventStore {
     @Override
     public List<RecordedEvent> load(TurnId streamId) {
         return List.copyOf(streams.getOrDefault(streamId, List.of()));
+    }
+
+    @Override
+    public List<TurnId> openTurns() {
+        return streams.entrySet().stream()
+                .filter(stream -> !Turn.fold(stream.getValue().stream().map(RecordedEvent::event).toList())
+                        .status().isTerminal())
+                .map(Map.Entry::getKey)
+                .toList();
     }
 
     private static void add(List<RecordedEvent> stream, TurnEvent event) {
