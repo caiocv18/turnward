@@ -3,6 +3,7 @@ package io.github.caiocv18.turnward.adapter.persistence.eventstore;
 import io.github.caiocv18.turnward.domain.turn.TurnEvent;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -35,6 +36,12 @@ final class EventTypeRegistry {
 
     private static final Map<Class<? extends TurnEvent>, String> BY_CLASS = BY_NAME.entrySet().stream()
             .collect(Collectors.toUnmodifiableMap(Map.Entry::getValue, Map.Entry::getKey));
+
+    /** The events that end a stream; {@code JdbcEventStoreTest} compares them with the fold. */
+    static final Set<String> TERMINAL = Set.of(
+            BY_CLASS.get(TurnEvent.TurnCompleted.class),
+            BY_CLASS.get(TurnEvent.TurnFailed.class),
+            BY_CLASS.get(TurnEvent.TurnCancelled.class));
 
     private EventTypeRegistry() {}
 

@@ -13,10 +13,10 @@ flowchart TB
     github[GitHub<br/>repository, Actions]
     aws[AWS<br/>demo instance next to Vortex,<br/>SSM SecureString for the key]
 
-    monitoring -.->|alert opens a turn<br/>item 20| turnward
+    monitoring -->|alert opens a turn| turnward
     vortex -.->|low stock or anomaly<br/>opens a turn, items 21 and 27| turnward
     turnward -.->|calls its tools over MCP<br/>items 26, 30 and 34| vortex
-    turnward -.->|model calls<br/>item 32| ollama
+    turnward -->|model calls| ollama
     turnward -.->|model calls, with Resilience4j<br/>item 42| anthropic
     operator -.->|approves or denies<br/>item 37| turnward
     github -->|hosts the code,<br/>runs the architecture check| turnward
@@ -28,8 +28,8 @@ flowchart TB
     classDef planned fill:#fff,color:#333,stroke:#6b6b6b,stroke-dasharray:6 4
     class operator person
     class turnward system
-    class github external
-    class monitoring,vortex,ollama,anthropic,aws planned
+    class monitoring,ollama,github external
+    class vortex,anthropic,aws planned
 ```
 
 | Legend | |
@@ -41,8 +41,9 @@ flowchart TB
 | Solid arrow | Exists today |
 | Dashed arrow | Planned, with the item that brings it |
 
-Today no external system talks to the running Turnward: the code is the domain, the use cases and the
-event store, tested with Testcontainers and in-memory fakes. The Anthropic API answers only
+Two external systems talk to the running Turnward today, both on a developer's machine: Alertmanager or
+Grafana delivers an alert to the webhook, and the worker asks a model on Ollama what to do about it. The
+model is offered no tool yet, so a turn ends with its first answer. The Anthropic API answers only
 `scripts/smoke-anthropic-api.sh`, which checks the production key outside the application.
 
 - Ollama in dev and test, the Anthropic API in production, both behind Spring AI

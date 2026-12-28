@@ -8,7 +8,7 @@
 [![coverage](https://raw.githubusercontent.com/caiocv18/turnward/badges/coverage.svg)](https://github.com/caiocv18/turnward/actions/workflows/ci.yml)
 ![license](https://img.shields.io/badge/license-Apache--2.0-blue)
 
-> **Status:** the durable core is being built. A firing alert from Alertmanager or Grafana already starts a turn, the turn is stored as events in Postgres, and a redelivered alert lands on the same turn. The model, the tools, the approval, the budgets, Kafka and MCP are still planned; the roadmap below tracks them. There is no authentication yet, so keep it off the internet.
+> **Status:** the durable core is being built. A firing alert from Alertmanager or Grafana starts a turn, the turn is stored as events in Postgres, and a worker takes it to a model on Ollama and on to its end. The model is offered no tool yet, so today it only reads the alert and answers; tools and approval run in the tests, against fakes. The real tools over MCP, the approval API, the budgets and Kafka are still planned; the roadmap below tracks them. There is no authentication yet, so keep it off the internet.
 
 ## The problem
 
@@ -23,7 +23,7 @@ turnward is the durable layer underneath the agent:
 
 ## Use case: incident runbook agent
 
-![Turnward overview: the api and worker roles of one Spring Boot application over a Postgres event store, with the planned alert webhook, approval, model, MCP and runbook links dashed](docs/arquitetura/overview.svg)
+![Turnward overview: the api and worker roles of one Spring Boot application over a Postgres event store, with the alert webhook and the Ollama model connected, and the planned approval, Anthropic API, MCP and runbook links dashed](docs/arquitetura/overview.svg)
 
 Built and planned parts, the C4 context and containers and two runtime flows are in [`docs/arquitetura/`](docs/arquitetura/README.md), kept current by the `architecture` check ([ADR-0016](docs/adr/0016-living-architecture-checked-in-the-pull-request.md)).
 
@@ -55,14 +55,66 @@ Java 25 (Temurin) · Spring Boot 4.1 · Spring AI (Ollama, Claude API) · Postgr
 ## Roadmap
 
 - [x] **S0 Preparation:** versions confirmed, public repo with branch protection and signed commits, this README and ADR-0001.
-- [ ] **S1 Durable core:** `mvn verify` green with ArchUnit; a webhook starts a turn that queries runbooks in pgvector, calls Ollama with fake tools and ends in `TurnCompleted`; CI with Testcontainers, a JaCoCo gate and a coverage badge.
+- [ ] **S1 Durable core:** `mvn verify` green with ArchUnit; a webhook starts a turn that queries runbooks in pgvector, calls Ollama with fake tools and ends in `TurnCompleted`; CI with Testcontainers, a JaCoCo gate and a coverage badge. Done: the webhook, the worker and Ollama up to `TurnCompleted`, with the fake tools in the tests only. Left: the runbooks, CI and the badge.
 - [ ] **S2 Kafka and resilience:** outbox publishes to Kafka without duplicates; token ledger per tenant; budget overflow returns 429; Resilience4j operator order tested; worker crash test passes.
 - [ ] **S3 Security and MCP:** Keycloak with two tenants; cross-tenant approval is rejected with 403; MCP server validated with a real client; Python log-analyst as a remote MCP server; Pact contract between Java and Python in CI.
 - [ ] **S4 Observability and AWS:** one trace from webhook to LLM to MCP to Python in Tempo; Grafana dashboard; Terraform up and down by workflow with OIDC; recorded demo.
 
 ## Running locally
 
-Not available yet. The plan is a single `docker compose` stack in `deploy/compose/` (Postgres with pgvector, Kafka, Redis, Keycloak, Ollama and the observability stack) and `./mvnw verify` for the build.
+You need Docker with Compose v2 and a JDK 25. `deploy/compose/` runs Postgres and Ollama; the two roles of turnward run on the host, from one jar. Run every command from the root of the repository.
+
+**1. The stack.** The first run downloads about 3.6 GB of images and 1.4 GB of model.
+
+```bash
+test -e deploy/compose/.env || sed "s/^SPRING_DATASOURCE_PASSWORD=.*/SPRING_DATASOURCE_PASSWORD=$(openssl rand -hex 24)/" deploy/compose/.env.example > deploy/compose/.env
+docker compose -f deploy/compose/compose.yaml up -d
+docker compose -f deploy/compose/compose.yaml logs -f ollama-init   # returns when the model is there
+```
+
+Postgres listens on 127.0.0.1:5433 and Ollama on 127.0.0.1:11434. A `.env` from before is left alone, so add `SPRING_DATASOURCE_PASSWORD` to it by hand.
+
+**2. The jar.** `./mvnw verify` is the full build, with the tests that need Docker.
+
+```bash
+./mvnw -B -ntp -DskipTests package
+```
+
+**3. The two roles,** each in a terminal of its own. Export only this variable: the same file may hold the Anthropic key, which must not reach a shared shell. Run one worker, never two, until the worker lease exists.
+
+```bash
+export SPRING_DATASOURCE_PASSWORD="$(sed -n 's/^SPRING_DATASOURCE_PASSWORD=//p' deploy/compose/.env)"
+java -jar turnward-app/target/turnward-app-0.1.0-SNAPSHOT.jar --spring.profiles.active=api --server.address=127.0.0.1
+```
+
+```bash
+export SPRING_DATASOURCE_PASSWORD="$(sed -n 's/^SPRING_DATASOURCE_PASSWORD=//p' deploy/compose/.env)"
+java -jar turnward-app/target/turnward-app-0.1.0-SNAPSHOT.jar --spring.profiles.active=worker
+```
+
+**4. An alert.** The answer to the first request carries the turn id; the second reads the events of that turn. It is done when the last one is `TurnCompleted`.
+
+```bash
+curl -sS -X POST http://127.0.0.1:8080/webhooks/alertmanager -H 'Content-Type: application/json' -d '{
+  "version": "4", "status": "firing", "receiver": "turnward", "alerts": [{
+    "status": "firing", "fingerprint": "readme-1", "startsAt": "2026-12-28T12:00:00Z",
+    "labels": {"alertname": "HighErrorRate", "severity": "critical", "service": "checkout-demo"},
+    "annotations": {"summary": "5xx above 5% for 10 minutes"}}]}'
+
+curl -sS http://127.0.0.1:8080/turns/TURN_ID/events
+```
+
+The same alert again answers with the same turn and `"created": false`; change `startsAt` for a new one. When Ollama is down, the turn shows `LlmCallFailed` and the worker tries again after 10 seconds, then 20, up to 5 minutes; the eighth failed call ends it in `TurnFailed`.
+
+**5. Down.** Stop the two processes with Ctrl+C. Add `-v` to drop the database and the model too.
+
+```bash
+docker compose -f deploy/compose/compose.yaml down
+```
+
+Set by environment variable, for the process that needs it: `SPRING_AI_OLLAMA_CHAT_MODEL` (default `qwen3:1.7b`; put it in `.env` too, so that Compose downloads it), `SPRING_AI_OLLAMA_BASE_URL`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` and `SERVER_PORT` (default 8080).
+
+Kafka, Redis, Keycloak and the observability stack join the Compose file with the parts that use them.
 
 ## Decisions
 

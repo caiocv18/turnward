@@ -65,6 +65,15 @@ create table events (
 - `JdbcEventStoreTest` checks append and load, stale and ahead-of-stream versions, stable names, the tenant column and that the fold of the loaded stream equals the fold of what was appended.
 - `EventTypeRegistryTest` compares the map with `TurnEvent.class.getPermittedSubclasses()`.
 
+## Amendment of 2026-12-28: finding the open turns
+
+The worker has to find work without being told, so the port gained a read across streams: `EventStore.openTurns()` returns every stream without a `TurnCompleted`, `TurnFailed` or `TurnCancelled`, the one that started first at the head.
+
+- **What is open is wider than what can run.** A turn that waits for an approval, waits for reconciliation or is suspended is on the list. Telling them apart needs the fold, not SQL, and running such a turn again writes nothing: it reads the stream and halts. That is also how the worker notices an approval that the api role appended.
+- **The names of the terminal events are in `EventTypeRegistry`,** next to the stable names. `JdbcEventStoreTest` finds the terminal events by folding one of each kind, so a new one that is missing there fails the test.
+- **No index and no `V2` migration.** On synthetic streams of ten events in the test container, the read took about 15 ms with 1,000 turns and about 70 ms with 10,000 (99,990 events, 122 MB), and it runs every 2 seconds. It scans the table twice, so it grows with the history. An index would make it cheaper but not stop the growth, because every turn that ever ended is still visited to be ruled out; when the read starts to weigh, the answer is a small table of open turns kept in the transaction of the append.
+- **This is not the lease.** The list says nothing about who runs a turn, so there is one worker process until ADR-0006.
+
 ## Pros and cons of the options
 
 ### Option 2: EventStoreDB (Kurrent)

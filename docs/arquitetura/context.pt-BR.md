@@ -13,10 +13,10 @@ flowchart TB
     github[GitHub<br/>repositório, Actions]
     aws[AWS<br/>instância da demo ao lado do Vortex,<br/>SSM SecureString para a chave]
 
-    monitoring -.->|alerta abre um turno<br/>item 20| turnward
+    monitoring -->|alerta abre um turno| turnward
     vortex -.->|estoque baixo ou anomalia<br/>abre um turno, itens 21 e 27| turnward
     turnward -.->|chama as tools dele por MCP<br/>itens 26, 30 e 34| vortex
-    turnward -.->|chamadas ao modelo<br/>item 32| ollama
+    turnward -->|chamadas ao modelo| ollama
     turnward -.->|chamadas ao modelo, com Resilience4j<br/>item 42| anthropic
     operator -.->|aprova ou nega<br/>item 37| turnward
     github -->|guarda o código,<br/>roda o check de arquitetura| turnward
@@ -28,8 +28,8 @@ flowchart TB
     classDef planned fill:#fff,color:#333,stroke:#6b6b6b,stroke-dasharray:6 4
     class operator person
     class turnward system
-    class github external
-    class monitoring,vortex,ollama,anthropic,aws planned
+    class monitoring,ollama,github external
+    class vortex,anthropic,aws planned
 ```
 
 | Legenda | |
@@ -41,9 +41,11 @@ flowchart TB
 | Seta contínua | Existe hoje |
 | Seta tracejada | Planejada, com o item que a traz |
 
-Hoje nenhum sistema externo conversa com o Turnward em execução: o código é o domínio, os casos de uso e o
-event store, testados com Testcontainers e fakes em memória. A API da Anthropic só responde ao
-`scripts/smoke-anthropic-api.sh`, que confere a chave de produção fora da aplicação.
+Dois sistemas externos conversam hoje com o Turnward em execução, os dois na máquina de quem desenvolve: o
+Alertmanager ou o Grafana entrega um alerta no webhook, e o worker pergunta a um modelo no Ollama o que
+fazer com ele. O modelo ainda não recebe nenhuma tool, então um turno termina na primeira resposta. A API da
+Anthropic só responde ao `scripts/smoke-anthropic-api.sh`, que confere a chave de produção fora da
+aplicação.
 
 - Ollama em dev e teste, a API da Anthropic em produção, as duas atrás do Spring AI
   ([ADR-0011](../adr/0011-ollama-dev-anthropic-api-prod.md)).

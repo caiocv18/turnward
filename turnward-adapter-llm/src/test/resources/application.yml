@@ -1,3 +1,10 @@
+# The starter brings the Ollama auto-configuration, and this context needs no model.
+spring:
+  ai:
+    model:
+      chat: none
+      embedding: none
+
 resilience4j:
   circuitbreaker:
     instances:

@@ -2,8 +2,8 @@
 
 *[Leia em português](flows.pt-BR.md)*
 
-Steps inside a grey box are planned; the note names the item of the portfolio program that brings them.
-Everything else is code in `main`.
+Everything here is code in `main`; a note names the item of the portfolio program that brings what is still
+missing.
 
 ## Starting a turn
 
@@ -53,10 +53,9 @@ sequenceDiagram
     participant L as LlmPort
     participant T as ToolPort
 
-    rect rgb(235, 235, 235)
-        note over K: planned, item 32
-        K->>A: run(turnId)
-    end
+    K->>E: openTurns(), 2 s after the last poll ended
+    E-->>K: turns with no terminal event, oldest first
+    K->>A: run(turnId), one turn at a time
     loop until Halt, or a model call fails
         A->>E: load(turnId)
         A->>D: Turn.fold(events)
@@ -65,7 +64,7 @@ sequenceDiagram
         alt CallLlm
             A->>E: LlmCallStarted
             A->>L: system prompt, history, tool catalog
-            note over L: fakes today, Ollama item 32, Anthropic API item 42
+            note over L: Ollama today, Anthropic API item 42
             L-->>A: text, tool calls, tokens
             A->>E: LlmCallCompleted, or LlmCallFailed and the run ends
         else ProposeTool
@@ -73,7 +72,7 @@ sequenceDiagram
         else ExecuteTool (READ_ONLY, SIDE_EFFECT or approved)
             A->>E: ToolCallStarted, idempotency key turnId:toolCallId
             A->>T: execute
-            note over T: fakes today, Vortex MCP tools item 34
+            note over T: fakes in the tests, Vortex MCP tools item 34
             T-->>A: result or error
             A->>E: ToolCallCompleted, ToolCallFailed or ToolOutcomeUnknown
         else AwaitApproval (DANGEROUS)
@@ -84,6 +83,7 @@ sequenceDiagram
             A-->>K: state: ended, or waiting for a human
         end
     end
+    note over K: model call failed, or the run threw: this turn waits 10 s, then 20 s, up to 5 min
 ```
 
 - Every effect is preceded by its `*Started` event, and no transaction spans an effect. A crash leaves a
@@ -91,5 +91,12 @@ sequenceDiagram
   `ToolOutcomeUnknown` and waits for a human.
 - A lost append race before an effect makes the run decide again from the new state. After an effect, the
   run reloads and appends the same outcome, so the effect is never repeated.
+- A failed model call is one of the 8 the turn has, and nothing below the poller retries it. The wait
+  doubles with each failure in a row, so a turn outlives an outage of the model of about 15 minutes. The
+  other turns are not held by it.
+- `openTurns` lists the turns that wait for a human too. Running one of them again reads its stream and
+  halts, which is how the worker notices an approval.
+- A stop lets the run in progress finish for up to 8 seconds and starts no other. A run cut after that reads
+  as a crash.
 - A turn halted in `AWAITING_APPROVAL` moves again only when `ApprovalGranted`, `ApprovalDenied` or
   `ApprovalExpired` is appended. Today only the tests append them; the approval API is item 37.

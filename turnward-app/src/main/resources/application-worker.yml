@@ -1,7 +1,36 @@
-# worker role: leases turns and drives them forward. Never serves HTTP.
+# worker role: finds the open turns and drives them forward. Never serves HTTP. One process at a time until the
+# lease exists (ADR-0006).
 turnward:
   role: worker
+  worker:
+    poll-interval: 2s
+    # Wait after a failed run, doubled by each failure in a row. A failed model call is one of the 8 a turn has, so
+    # these two decide how long an outage a turn outlives: 10 s up to 5 min is about 15 minutes.
+    first-retry: 10s
+    longest-retry: 5m
+    # Below the 10 s that docker stop waits before it kills.
+    shutdown-grace: 8s
 
 spring:
   main:
     web-application-type: none
+  ai:
+    model:
+      chat: ollama
+    ollama:
+      # Spring Boot reads SPRING_AI_OLLAMA_BASE_URL and SPRING_AI_OLLAMA_CHAT_MODEL over these.
+      base-url: http://127.0.0.1:11434
+      chat:
+        model: qwen3:1.7b
+        # Ollama's own default is 4096 tokens on a small machine, and it cuts a longer prompt without an error.
+        num-ctx: 8192
+        # qwen3 thinks before it answers unless told not to, and nothing here keeps those tokens.
+        think: false
+    retry:
+      # Zero retries, so one attempt: this value counts the calls after the first. The poller does the waiting.
+      max-attempts: 0
+  http:
+    clients:
+      connect-timeout: 5s
+      # Counts to the end of the answer, which is not streamed: a cold model on a CPU may need minutes.
+      read-timeout: 5m
