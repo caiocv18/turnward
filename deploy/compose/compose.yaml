@@ -1,0 +1,52 @@
+# What the api and the worker need to run on the host. How to use it: README, "Running locally".
+# Every port is on the loopback only: Ollama has no authentication at all.
+name: turnward
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.2-pg18
+    environment:
+      POSTGRES_DB: turnward
+      POSTGRES_USER: turnward
+      POSTGRES_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:?set it in deploy/compose/.env}
+    ports:
+      # Not 5432, which a Postgres already on the machine would hold (Vortex runs one).
+      - "127.0.0.1:5433:5432"
+    volumes:
+      # Not /var/lib/postgresql/data: the 18 image keeps one folder per major version and refuses that mount.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      # Over TCP: while it creates the database, the image runs a server on the Unix socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "turnward", "-d", "turnward"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  ollama:
+    image: ollama/ollama:0.40.13
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      # The image has no curl; this asks the server the same thing.
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Downloads the model into the volume of the server above and ends. With the model already there it ends at once.
+  ollama-init:
+    image: ollama/ollama:0.40.13
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: ollama:11434
+    entrypoint: ["ollama", "pull"]
+    command: ["${SPRING_AI_OLLAMA_CHAT_MODEL:-qwen3:1.7b}"]
+    restart: "no"
+
+volumes:
+  postgres-data:
+  ollama-models:
