@@ -116,6 +116,30 @@ Set by environment variable, for the process that needs it: `SPRING_AI_OLLAMA_CH
 
 Kafka, Redis, Keycloak and the observability stack join the Compose file with the parts that use them.
 
+## Container image
+
+`ghcr.io/caiocv18/turnward-app` is the jar above on a Temurin 25 JRE, for `linux/amd64` and `linux/arm64`. `edge` follows `main` and `sha-<short commit>` stays on one commit. Like the jar, one image runs both roles, so there is no second one to keep in step: `SPRING_PROFILES_ACTIVE` picks `api` or `worker`. The process is not root, and the password comes only from the environment.
+
+With the stack of step 1 up, the processes of step 3 stopped (same port, and still one worker, never two) and `SPRING_DATASOURCE_PASSWORD` exported as there:
+
+```bash
+docker run -d --name turnward-api --network turnward_default -p 127.0.0.1:8080:8080 \
+  -e SPRING_PROFILES_ACTIVE=api -e SPRING_DATASOURCE_PASSWORD \
+  -e SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/turnward \
+  --health-cmd 'wget -qO- http://127.0.0.1:8080/turns/00000000-0000-0000-0000-000000000000/events 2>&1 | grep -q "HTTP/1.1 404"' \
+  ghcr.io/caiocv18/turnward-app:edge
+
+docker run -d --name turnward-worker --network turnward_default \
+  -e SPRING_PROFILES_ACTIVE=worker -e SPRING_DATASOURCE_PASSWORD \
+  -e SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/turnward \
+  -e SPRING_AI_OLLAMA_BASE_URL=http://ollama:11434 \
+  ghcr.io/caiocv18/turnward-app:edge
+```
+
+The health check is not in the image, because only one of the roles listens on a port. There is no health endpoint yet, so the one above reads a turn that does not exist: the answer is 404 only while Postgres answers. JVM flags go in `JDK_JAVA_OPTIONS`. Before step 5, `docker rm -f turnward-api turnward-worker`.
+
+To build it here, from the root: `docker build -f turnward-app/Dockerfile -t turnward-app .` The jar is compiled once, on the platform of the builder, and the final stage of the [Dockerfile](turnward-app/Dockerfile) only copies it, so [`images.yml`](.github/workflows/images.yml) builds arm64 without emulation. Every pull request builds both platforms and runs both roles from the amd64 image, with [`scripts/smoke-image.sh`](scripts/smoke-image.sh); only `main` publishes. `scripts/smoke-image.sh turnward-app` does the same here: it brings its own Postgres and removes it at the end.
+
 ## Decisions
 
 Architecture decisions are recorded as ADRs in [`docs/adr/`](docs/adr/README.md).

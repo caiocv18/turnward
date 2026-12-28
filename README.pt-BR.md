@@ -116,6 +116,30 @@ Por variável de ambiente, no processo que precisa dela: `SPRING_AI_OLLAMA_CHAT_
 
 Kafka, Redis, Keycloak e a stack de observabilidade entram no Compose junto com as partes que usam cada um.
 
+## Imagem do contêiner
+
+`ghcr.io/caiocv18/turnward-app` é o jar acima sobre um JRE 25 do Temurin, para `linux/amd64` e `linux/arm64`. `edge` acompanha a `main` e `sha-<commit curto>` fica num commit só. Como o jar, uma única imagem roda os dois papéis, sem uma segunda para manter em dia: `SPRING_PROFILES_ACTIVE` escolhe `api` ou `worker`. O processo não é root, e a senha vem só do ambiente.
+
+Com a stack do passo 1 no ar, os processos do passo 3 parados (a porta é a mesma, e continua sendo um worker, nunca dois) e `SPRING_DATASOURCE_PASSWORD` exportada como lá:
+
+```bash
+docker run -d --name turnward-api --network turnward_default -p 127.0.0.1:8080:8080 \
+  -e SPRING_PROFILES_ACTIVE=api -e SPRING_DATASOURCE_PASSWORD \
+  -e SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/turnward \
+  --health-cmd 'wget -qO- http://127.0.0.1:8080/turns/00000000-0000-0000-0000-000000000000/events 2>&1 | grep -q "HTTP/1.1 404"' \
+  ghcr.io/caiocv18/turnward-app:edge
+
+docker run -d --name turnward-worker --network turnward_default \
+  -e SPRING_PROFILES_ACTIVE=worker -e SPRING_DATASOURCE_PASSWORD \
+  -e SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/turnward \
+  -e SPRING_AI_OLLAMA_BASE_URL=http://ollama:11434 \
+  ghcr.io/caiocv18/turnward-app:edge
+```
+
+O health check não está na imagem, porque só um dos papéis escuta numa porta. Ainda não há endpoint de health, então o de cima lê um turno que não existe: a resposta só é 404 enquanto o Postgres responde. As opções da JVM vão em `JDK_JAVA_OPTIONS`. Antes do passo 5, `docker rm -f turnward-api turnward-worker`.
+
+Para construir aqui, na raiz: `docker build -f turnward-app/Dockerfile -t turnward-app .` O jar é compilado uma vez, na plataforma de quem constrói, e o estágio final do [Dockerfile](turnward-app/Dockerfile) só o copia, então o [`images.yml`](.github/workflows/images.yml) monta o arm64 sem emulação. Todo pull request constrói as duas plataformas e roda os dois papéis a partir da imagem amd64, com o [`scripts/smoke-image.sh`](scripts/smoke-image.sh); só a `main` publica. `scripts/smoke-image.sh turnward-app` faz o mesmo aqui: ele traz o próprio Postgres e o remove no fim.
+
 ## Decisões
 
 As decisões de arquitetura ficam registradas como ADRs, em inglês, em [`docs/adr/`](docs/adr/README.md).
