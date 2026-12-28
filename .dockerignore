@@ -1,0 +1,8 @@
+# Allowlist: the builder receives only what turnward-app/Dockerfile compiles. Everything else stays out, such as
+# deploy/compose/.env with its secrets, .git and every target/
+*
+!mvnw
+!.mvn
+!pom.xml
+!turnward-*/pom.xml
+!turnward-*/src/main

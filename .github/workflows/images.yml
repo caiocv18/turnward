@@ -1,0 +1,120 @@
+name: images
+
+# The image of turnward-app for linux/amd64 and linux/arm64: a pull request builds both platforms, runs the amd64 one
+# and publishes nothing; a push to main publishes to GHCR. Not a required check.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  # Pull request: a newer push cancels the older run. main: one publish at a time and never cancelled halfway; a newer
+  # push replaces only a run that still waits, so edge ends on the newest commit and a commit in between may get no
+  # image. A re-run keeps its old commit and moves edge back: re-run only the newest run of main
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# No job uses the Actions cache: any run on main may write to it, so a cache would open a way into the published image
+jobs:
+  build:
+    name: build
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The build below would not catch it: the BuildKit image ships QEMU, so on arm64 that RUN passes, emulated
+      - name: Refuse a RUN in the final stage
+        run: |
+          awk '
+            toupper($1) == "FROM" { line = 0 }
+            toupper($1) == "RUN"  { line = NR }
+            END {
+              if (line) print "::error file=" FILENAME ",line=" line "::a RUN in the final stage runs emulated on arm64: move it to the build stage"
+              exit (line > 0)
+            }' turnward-app/Dockerfile
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=moby/buildkit:v0.34.2@sha256:c5f8862f52499773af85bc07695b2379ef08e8002352b0df2c4864c91d78dabe
+      - name: Build both platforms without publishing
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: turnward-app/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: false
+          provenance: false
+          sbom: false
+      # The same builder already has every layer of this platform: this step only hands the image over to Docker
+      - name: Load the amd64 image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: turnward-app/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: turnward-app:smoke
+          provenance: false
+          sbom: false
+      - name: Run both roles from the image
+        timeout-minutes: 10
+        run: scripts/smoke-image.sh turnward-app:smoke
+
+  publish:
+    name: publish
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # The only job that can write packages. Maven runs inside a BuildKit container, which sees neither the token nor the
+    # registry login
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=moby/buildkit:v0.34.2@sha256:c5f8862f52499773af85bc07695b2379ef08e8002352b0df2c4864c91d78dabe
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        env:
+          # GHCR reads the description of a multi-platform image from the index
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/turnward-app
+          tags: |
+            type=raw,value=edge
+            type=sha,prefix=sha-,format=short
+          labels: |
+            org.opencontainers.image.title=turnward-app
+          annotations: |
+            org.opencontainers.image.title=turnward-app
+      - name: Build and publish both platforms
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: turnward-app/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          # An attestation would show up in the index as a third platform, unknown/unknown
+          provenance: false
+          sbom: false
