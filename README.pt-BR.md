@@ -4,9 +4,8 @@
 
 [English](README.md)
 
-<!-- Os badges são provisórios até existir CI (S1). -->
-![build](https://img.shields.io/badge/build-pending-lightgrey)
-![coverage](https://img.shields.io/badge/coverage-pending-lightgrey)
+[![ci](https://github.com/caiocv18/turnward/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/caiocv18/turnward/actions/workflows/ci.yml)
+[![coverage](https://raw.githubusercontent.com/caiocv18/turnward/badges/coverage.svg)](https://github.com/caiocv18/turnward/actions/workflows/ci.yml)
 ![license](https://img.shields.io/badge/license-Apache--2.0-blue)
 
 > **Status:** o núcleo durável está em construção. Um alerta disparado pelo Alertmanager ou pelo Grafana já inicia um turno, o turno fica gravado como eventos no Postgres, e o mesmo alerta reenviado cai no mesmo turno. O modelo, as tools, a aprovação, os orçamentos, o Kafka e o MCP ainda são plano; o roadmap abaixo acompanha cada um. Ainda não há autenticação, então não exponha na internet.
