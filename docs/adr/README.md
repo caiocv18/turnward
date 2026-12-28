@@ -1,6 +1,6 @@
 # Architecture decision records
 
-Decisions are written in the [MADR](https://adr.github.io/madr/) format. An ADR listed as **Proposed** is planned and not written yet; **Accepted** means the decision is in force.
+Decisions are written in the [MADR](https://adr.github.io/madr/) format. An ADR listed as **Proposed** is planned and not written yet; **Accepted** means the decision is in force. A dated **Amendment** inside a record adds what became true later; a decision that changes gets a new record.
 
 | # | Decision | Status |
 |---|---|---|

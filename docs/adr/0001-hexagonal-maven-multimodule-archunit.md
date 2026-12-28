@@ -52,6 +52,14 @@ Maven module boundaries make illegal imports impossible at compile time across m
 
 An `ArchitectureTest` suite runs in `mvn verify` and in CI. The build fails if the domain imports Spring, if an adapter imports another adapter, or if the application depends on an adapter.
 
+**Amendment (2026-12-28).** Until this date the suite ran only where someone called `./mvnw verify`. The `verify` job of `.github/workflows/ci.yml` now runs `./mvnw clean verify` on every pull request and on every push to `main`, and fails when:
+
+- a test fails, `ArchitectureTest` included;
+- a module with tests is below its own line floor (`jacoco.line.minimum`: 70%, and 80% in `turnward-domain` and `turnward-application`), or has tests and no execution data;
+- all modules together are below 70% of lines, `turnward-app` included. `jacoco-maven-plugin` 0.8.15 has no goal that checks an aggregate report, so `scripts/check-aggregate-coverage.sh` sums its CSV, and a missing or empty report fails too. A module without tests has no floor of its own, but its lines count as missed here.
+
+`verify` joins the required checks of the `main-protection` ruleset once the pull request that creates it is merged, as `architecture` did (ADR-0016).
+
 ## Pros and cons of the options
 
 ### Option 2: layered monolith in a single module

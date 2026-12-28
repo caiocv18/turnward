@@ -1,0 +1,194 @@
+name: ci
+
+# Build, tests and coverage of every module. `verify` is meant to be a required check: it runs on every pull
+# request (no `paths` in `on:`, or the check would stay pending forever), and renaming it means updating the
+# ruleset in the same change.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  # One group per pull request (a newer push cancels the older run); one per commit on main (no push is ever cancelled)
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      AGGREGATE_CSV: turnward-app/target/site/jacoco-aggregate/jacoco.csv
+      # Percentage of lines over all modules together; the floor of each module lives in the poms
+      AGGREGATE_LINE_FLOOR: '70'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      # Prefix fallback: a pom change restores the newest cache instead of starting from an empty ~/.m2 and pulling
+      # everything from Maven Central, which answers 429 to the runners now and then
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-verify-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-${{ runner.os }}-verify-
+      - name: Test the coverage script
+        run: scripts/test-check-aggregate-coverage.sh
+      - name: Retry the Maven wrapper download
+        # mvnw fetches Maven with wget, which gives up on the first HTTP error. Ten tries wait 1 to 9 s between them,
+        # about 45 s in all. The file lives on this job's runner only
+        run: printf '%s\n' 'tries = 10' 'waitretry = 60' 'retry_connrefused = on' 'retry_on_http_error = 429,500,502,503,504' > ~/.wgetrc
+      - name: Build, test and check the coverage of each module
+        # Shorter than the job timeout, so the summary and the reports still run after a hang
+        timeout-minutes: 15
+        run: ./mvnw -B -ntp clean verify
+      - name: Check the coverage of all modules together
+        run: scripts/check-aggregate-coverage.sh "$AGGREGATE_CSV" "$AGGREGATE_LINE_FLOOR" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Write the coverage summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo
+            if [ -s "$AGGREGATE_CSV" ]; then
+              echo '| Module | Covered lines | Lines | Ratio |'
+              echo '|---|---:|---:|---:|'
+              # GROUP is "<report title>/<module>"
+              awk -F, '
+                NR == 1 { for (i = 1; i <= NF; i++) col[$i] = i; next }
+                { sub(/.*\//, "", $1); hit[$1] += $col["LINE_COVERED"]; all[$1] += $col["LINE_COVERED"] + $col["LINE_MISSED"] }
+                END { for (m in all) printf "| %s | %d | %d | %.1f%% |\n", m, hit[m], all[m], all[m] ? 100 * hit[m] / all[m] : 0 }
+              ' "$AGGREGATE_CSV" | sort
+            else
+              echo 'No aggregate coverage report was written: the job log shows which step or module failed.'
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload the coverage and test reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verify-reports
+          # The aggregate exists only when every module passed; the reports of each module tell why one did not
+          path: |
+            turnward-app/target/site/jacoco-aggregate/
+            turnward-*/target/site/jacoco/
+            turnward-*/target/surefire-reports/
+          if-no-files-found: warn
+          retention-days: 14
+
+  coverage-badge:
+    name: coverage-badge
+    needs: verify
+    # Only after a green build of a push to main; the SVG lives on the orphan "badges" branch, never on main
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.verify.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # The only job that can write to the repository, so it runs no third-party code: GitHub's own action fetches the
+    # report, and the shell below draws the SVG
+    permissions:
+      contents: write
+    concurrency:
+      # One badge push at a time, so two main runs never race on the badges branch. Only one run waits in the
+      # group: the next to arrive cancels it, and if that one is older the badge lags until the next green push.
+      # GitHub's "queue: max" would keep both, but actionlint 1.7.12 rejects it (rhysd/actionlint#654)
+      group: ${{ github.workflow }}-coverage-badge
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verify-reports
+          path: reports
+      - name: Draw and push the badge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+
+          git init -q -b badges badges
+          cd badges
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          # Status 2 means the branch does not exist yet: the first run creates it, with no history in common with main
+          found=0
+          git ls-remote --exit-code --heads origin refs/heads/badges > /dev/null || found=$?
+          case "$found" in
+            0)
+              git fetch -q --depth=1 origin refs/heads/badges
+              git reset -q --hard FETCH_HEAD
+              ;;
+            2) echo 'First badge: creating the badges branch' ;;
+            *) echo '::error::could not read the badges branch'; exit 1 ;;
+          esac
+
+          # A late run, or a re-run of an old commit, never replaces the badge of a newer commit. When GitHub cannot
+          # compare the two, the badge stays as it is; a 404 means the recorded commit is gone, so a new badge is drawn
+          prev=$(cat source-sha 2>/dev/null || true)
+          if [ -n "$prev" ] && [ "$prev" != "$GITHUB_SHA" ]; then
+            if ! status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$prev...$GITHUB_SHA" --jq .status 2> ../compare-error); then
+              cat ../compare-error
+              if ! grep -qF '(HTTP 404)' ../compare-error; then
+                echo "::warning::could not compare ${GITHUB_SHA::7} with ${prev::7}: the badge was left as it is"
+                exit 0
+              fi
+            elif [ "$status" = behind ]; then
+              echo "The badge already shows ${prev::7}, which is newer than ${GITHUB_SHA::7}"
+              exit 0
+            fi
+          fi
+
+          # Line coverage over all modules, the number the verify job compares with its floor, truncated to a tenth
+          read -r covered total <<< "$(awk -F, '
+            NR == 1 { for (i = 1; i <= NF; i++) col[$i] = i; next }
+            { missed += $col["LINE_MISSED"]; hit += $col["LINE_COVERED"] }
+            END { print hit + 0, missed + hit }' ../reports/turnward-app/target/site/jacoco-aggregate/jacoco.csv)"
+          [ "${total:-0}" -gt 0 ] || { echo '::error::jacoco.csv has no line counts'; exit 1; }
+          tenths=$(( 1000 * covered / total ))
+          if [ "$tenths" -eq 1000 ]; then text='100%'; else text="$(( tenths / 10 )).$(( tenths % 10 ))%"; fi
+          # Shields.io colours, in steps of 10 points from 60%
+          if   [ "$tenths" -ge 1000 ]; then color='#4c1'
+          elif [ "$tenths" -ge 900 ]; then color='#97ca00'
+          elif [ "$tenths" -ge 800 ]; then color='#a4a61d'
+          elif [ "$tenths" -ge 700 ]; then color='#dfb317'
+          elif [ "$tenths" -ge 600 ]; then color='#fe7d37'
+          else color='#e05d44'
+          fi
+          cat > coverage.svg <<SVG
+          <svg xmlns="http://www.w3.org/2000/svg" width="106" height="20" role="img" aria-label="coverage: ${text}">
+          <title>coverage: ${text}</title>
+          <linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#bbb" stop-opacity=".1"/><stop offset="1" stop-opacity=".1"/></linearGradient>
+          <clipPath id="r"><rect width="106" height="20" rx="3" fill="#fff"/></clipPath>
+          <g clip-path="url(#r)"><rect width="61" height="20" fill="#555"/><rect x="61" width="45" height="20" fill="${color}"/><rect width="106" height="20" fill="url(#s)"/></g>
+          <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11">
+          <text x="30.5" y="15" fill="#010101" fill-opacity=".3">coverage</text><text x="30.5" y="14">coverage</text>
+          <text x="83.5" y="15" fill="#010101" fill-opacity=".3">${text}</text><text x="83.5" y="14">${text}</text>
+          </g>
+          </svg>
+          SVG
+          # Written even when the percentage did not change, so the guard above knows the commit of the last badge run
+          printf '%s\n' "$GITHUB_SHA" > source-sha
+
+          if [ -z "$(git status --porcelain)" ]; then
+            echo 'The badge did not change'
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add coverage.svg source-sha
+          git commit -q -m "coverage: ${text} of lines at ${GITHUB_SHA::7}"
+          git push origin HEAD:refs/heads/badges

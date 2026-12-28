@@ -117,6 +117,13 @@
                         <goals>
                             <goal>report-aggregate</goal>
                         </goals>
+                        <configuration>
+                            <!-- Off by default, and then the classes of this module are missing from the total. -->
+                            <includeCurrentProject>true</includeCurrentProject>
+                            <excludes>
+                                <exclude>io/github/caiocv18/turnward/TurnwardApplication.class</exclude>
+                            </excludes>
+                        </configuration>
                     </execution>
                 </executions>
             </plugin>

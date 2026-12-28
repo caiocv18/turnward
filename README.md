@@ -4,9 +4,8 @@
 
 [Português (Brasil)](README.pt-BR.md)
 
-<!-- Badges are placeholders until CI exists (S1). -->
-![build](https://img.shields.io/badge/build-pending-lightgrey)
-![coverage](https://img.shields.io/badge/coverage-pending-lightgrey)
+[![ci](https://github.com/caiocv18/turnward/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/caiocv18/turnward/actions/workflows/ci.yml)
+[![coverage](https://raw.githubusercontent.com/caiocv18/turnward/badges/coverage.svg)](https://github.com/caiocv18/turnward/actions/workflows/ci.yml)
 ![license](https://img.shields.io/badge/license-Apache--2.0-blue)
 
 > **Status:** the durable core is being built. A firing alert from Alertmanager or Grafana starts a turn, the turn is stored as events in Postgres, and a worker takes it to a model on Ollama and on to its end. The model is offered no tool yet, so today it only reads the alert and answers; tools and approval run in the tests, against fakes. The real tools over MCP, the approval API, the budgets and Kafka are still planned; the roadmap below tracks them. There is no authentication yet, so keep it off the internet.

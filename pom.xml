@@ -78,6 +78,8 @@
         <jacoco.line.minimum>0.70</jacoco.line.minimum>
         <!-- Declared so -DskipTests also skips the coverage-data requirement below. -->
         <skipTests>false</skipTests>
+        <!-- Empty on purpose: jacoco:prepare-agent fills it, and Surefire reads it late as @{argLine}. -->
+        <argLine/>
     </properties>
 
     <dependencyManagement>
@@ -248,6 +250,43 @@
                         </configuration>
                     </execution>
                 </executions>
+            </plugin>
+            <!--
+                Mockito must be a -javaagent: JDK 25 warns when it attaches itself at run time, and a later JDK will
+                refuse it. The jar is copied with its managed version, not resolved from the test classpath, because
+                the domain, the application and the MCP client do not depend on Mockito.
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>copy-mockito-agent</id>
+                        <phase>process-test-classes</phase>
+                        <goals>
+                            <goal>copy</goal>
+                        </goals>
+                        <configuration>
+                            <artifactItems>
+                                <artifactItem>
+                                    <groupId>org.mockito</groupId>
+                                    <artifactId>mockito-core</artifactId>
+                                </artifactItem>
+                            </artifactItems>
+                            <outputDirectory>${project.build.directory}/mockito-agent</outputDirectory>
+                            <!-- One fixed name, so a Mockito bump replaces the old jar even without clean. -->
+                            <stripVersion>true</stripVersion>
+                            <overWriteReleases>true</overWriteReleases>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <argLine>@{argLine} "-javaagent:${project.build.directory}/mockito-agent/mockito-core.jar"</argLine>
+                </configuration>
             </plugin>
         </plugins>
     </build>
