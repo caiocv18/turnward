@@ -55,7 +55,7 @@ Java 25 (Temurin) · Spring Boot 4.1 · Spring AI (Ollama, Claude API) · Postgr
 ## Roadmap
 
 - [x] **S0 Preparação:** versões confirmadas, repo público com branch protection e commits assinados, este README e o ADR-0001.
-- [ ] **S1 Núcleo durável:** `mvn verify` verde com ArchUnit; um webhook inicia um turno que consulta runbooks no pgvector, chama o Ollama com tools fake e termina em `TurnCompleted`; CI com Testcontainers, gate do JaCoCo e badge de cobertura. Pronto: o webhook, o worker e o Ollama até `TurnCompleted`, com as tools fake só nos testes. Falta: os runbooks, o CI e o badge.
+- [ ] **S1 Núcleo durável:** `mvn verify` verde com ArchUnit; um webhook inicia um turno que consulta runbooks no pgvector, chama o Ollama com tools fake e termina em `TurnCompleted`; CI com Testcontainers, gate do JaCoCo e badge de cobertura. Pronto: o webhook, o worker e o Ollama até `TurnCompleted`, com as tools fake só nos testes, e o CI com o gate e o badge. Falta: os runbooks.
 - [ ] **S2 Kafka e resiliência:** o outbox publica no Kafka sem duplicar; ledger de tokens por tenant; orçamento estourado devolve 429; ordem dos operadores do Resilience4j testada; o teste de crash do worker passa.
 - [ ] **S3 Segurança e MCP:** Keycloak com dois tenants; aprovação entre tenants recusada com 403; servidor MCP validado num cliente real; log-analyst em Python como servidor MCP remoto; contrato Pact entre Java e Python no CI.
 - [ ] **S4 Observabilidade e AWS:** um trace do webhook ao LLM, ao MCP e ao Python no Tempo; dashboard no Grafana; Terraform sobe e desce por workflow com OIDC; demo gravada.
@@ -115,6 +115,30 @@ docker compose -f deploy/compose/compose.yaml down
 Por variável de ambiente, no processo que precisa dela: `SPRING_AI_OLLAMA_CHAT_MODEL` (padrão `qwen3:1.7b`; ponha também no `.env`, para o Compose baixar o modelo), `SPRING_AI_OLLAMA_BASE_URL`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` e `SERVER_PORT` (padrão 8080).
 
 Kafka, Redis, Keycloak e a stack de observabilidade entram no Compose junto com as partes que usam cada um.
+
+## Imagem do contêiner
+
+`ghcr.io/caiocv18/turnward-app` é o jar acima sobre um JRE 25 do Temurin, para `linux/amd64` e `linux/arm64`. `edge` acompanha a `main` e `sha-<commit curto>` fica num commit só. Como o jar, uma única imagem roda os dois papéis, sem uma segunda para manter em dia: `SPRING_PROFILES_ACTIVE` escolhe `api` ou `worker`. O processo não é root, e a senha vem só do ambiente.
+
+Com a stack do passo 1 no ar, os processos do passo 3 parados (a porta é a mesma, e continua sendo um worker, nunca dois) e `SPRING_DATASOURCE_PASSWORD` exportada como lá:
+
+```bash
+docker run -d --name turnward-api --network turnward_default -p 127.0.0.1:8080:8080 \
+  -e SPRING_PROFILES_ACTIVE=api -e SPRING_DATASOURCE_PASSWORD \
+  -e SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/turnward \
+  --health-cmd 'wget -qO- http://127.0.0.1:8080/turns/00000000-0000-0000-0000-000000000000/events 2>&1 | grep -q "HTTP/1.1 404"' \
+  ghcr.io/caiocv18/turnward-app:edge
+
+docker run -d --name turnward-worker --network turnward_default \
+  -e SPRING_PROFILES_ACTIVE=worker -e SPRING_DATASOURCE_PASSWORD \
+  -e SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/turnward \
+  -e SPRING_AI_OLLAMA_BASE_URL=http://ollama:11434 \
+  ghcr.io/caiocv18/turnward-app:edge
+```
+
+O health check não está na imagem, porque só um dos papéis escuta numa porta. Ainda não há endpoint de health, então o de cima lê um turno que não existe: a resposta só é 404 enquanto o Postgres responde. As opções da JVM vão em `JDK_JAVA_OPTIONS`. Antes do passo 5, `docker rm -f turnward-api turnward-worker`.
+
+Para construir aqui, na raiz: `docker build -f turnward-app/Dockerfile -t turnward-app .` O jar é compilado uma vez, na plataforma de quem constrói, e o estágio final do [Dockerfile](turnward-app/Dockerfile) só o copia, então o [`images.yml`](.github/workflows/images.yml) monta o arm64 sem emulação. Todo pull request constrói as duas plataformas e roda os dois papéis a partir da imagem amd64, com o [`scripts/smoke-image.sh`](scripts/smoke-image.sh); só a `main` publica. `scripts/smoke-image.sh turnward-app` faz o mesmo aqui: ele traz o próprio Postgres e o remove no fim.
 
 ## Decisões
 
